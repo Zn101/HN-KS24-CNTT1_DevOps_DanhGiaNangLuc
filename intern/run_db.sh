@@ -1,12 +1,12 @@
 #!/bin/sh
-docker rm -f db-thu 2>/dev/null || true
+docker rm -f pg-khuyen-mai 2>/dev/null || true
 
 docker run -d \
-  --name db-thu \
+  --name pg-khuyen-mai \
   --restart unless-stopped \
-  -p 5433:5432 \
-  -e POSTGRES_DB=shoplite \
-  -e POSTGRES_USER=shoplite \
-  -e POSTGRES_PASSWORD=thu123 \
-  -v pgdata-thu:/var/lib/postgresql/data \
+  -p 5434:5432 \
+  -e POSTGRES_DB=khuyenmai \
+  -e POSTGRES_USER=km \
+  -e POSTGRES_PASSWORD=km2026 \
+  -v pgdata-km:/var/lib/postgresql/data \
   postgres:16-alpine
