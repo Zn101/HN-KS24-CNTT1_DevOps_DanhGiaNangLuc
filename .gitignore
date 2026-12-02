@@ -8,5 +8,4 @@ build/
 .vscode/
 .DS_Store
 *.log
-/n.env/n
-\n.env\n
+.env
