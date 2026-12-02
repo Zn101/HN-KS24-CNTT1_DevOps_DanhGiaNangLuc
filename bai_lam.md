@@ -1,13 +1,13 @@
 # Bài làm DevOps – ShopLite
 
-Họ tên:
-Mã sinh viên:
-Lớp:
-Repository:
+Họ tên: [ĐIỀN HỌ TÊN CỦA BẠN]
+Mã sinh viên: [ĐIỀN MÃ SINH VIÊN]
+Lớp: HN-KS24-CNTT1
+Repository: https://github.com/Zn101/HN-KS24-CNTT1_DevOps_DanhGiaNangLuc
 
 ## Pha 1 (không dùng AI) – tự đánh dấu phần đã push trước mốc 1
 
-- [ ] 4.1.1 Git  - [ ] 4.1.2 Nginx  - [ ] 4.1.3 PostgreSQL
+- [x] 4.1.1 Git  - [x] 4.1.2 Nginx  - [x] 4.1.3 PostgreSQL
 - [ ] 4.2.1 Dockerfile  - [ ] 4.2.2 docker-compose  - [ ] 4.2.3 CI
 
 ## Pha 2 (được dùng AI)
@@ -16,13 +16,25 @@ Repository:
 
 | # | Hiện tượng (lỗi gì, xem ở đâu) | Nguyên nhân | Cách sửa | Kiểm chứng bằng lệnh nào |
 |---|---|---|---|---|
-| 1 |  |  |  |  |
-| 2 |  |  |  |  |
+| 1 | Khi chạy `docker compose -f junior/docker-compose.yml up -d`, terminal cảnh báo `The "POSTGRES_PASSWORD" variable is not set` và container `db` thoát mã lỗi 1 (xem bằng `docker compose -f junior/docker-compose.yml logs db` báo thiếu `POSTGRES_PASSWORD`). | Tệp `junior/.env.example` đặt tên khoá là `DB_PASSWORD`, nhưng dịch vụ `db` trong `junior/docker-compose.yml` lại tham chiếu `${POSTGRES_PASSWORD}` không tồn tại. | Đổi `POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}` thành `POSTGRES_PASSWORD: ${DB_PASSWORD}` ở dịch vụ `db`. | `docker compose -f junior/docker-compose.yml config` và `docker compose -f junior/docker-compose.yml ps` (thấy `db` Up). |
+| 2 | Container `app` lỗi kết nối CSDL và dừng (xem `docker compose -f junior/docker-compose.yml logs app` thấy `UnknownHostException: postgres`). | Dịch vụ CSDL trong Compose có tên là `db`, nhưng biến môi trường của `app` lại đặt `DB_HOST: postgres`. | Sửa `DB_HOST: postgres` thành `DB_HOST: db` trong dịch vụ `app`. | `curl http://localhost:8080/actuator/health` trả về `"db":{"status":"UP"}`. |
+| 3 | Container `proxy` thoát ngay sau khi bật (xem `docker compose -f junior/docker-compose.yml logs proxy` báo `nginx: [emerg] "server" directive is not allowed here in /etc/nginx/nginx.conf:1`). | Tệp `junior/nginx/default.conf` chỉ khai báo khối `server { ... }` (cấu hình mức site), nhưng lại bị gắn đè trực tiếp vào `/etc/nginx/nginx.conf` thay vì nằm trong `/etc/nginx/conf.d/`. | Sửa `volumes` của dịch vụ `proxy` thành `./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro`. | `docker compose -f junior/docker-compose.yml logs proxy` không còn lỗi cú pháp và container `proxy` ở trạng thái Up. |
+| 4 | Container `proxy` báo `host not found in upstream "shop-app"` trong `logs proxy` hoặc trả lỗi `502 Bad Gateway` khi truy cập cổng `8080`. | Tệp `junior/nginx/default.conf` cấu hình `proxy_pass http://shop-app:8080;`, trong khi tên dịch vụ thực tế trong Compose là `app` (đề yêu cầu không đổi tên dịch vụ). | Sửa dòng `proxy_pass` trong `junior/nginx/default.conf` thành `proxy_pass http://app:8080;` và thêm `depends_on` ở `proxy` chờ `app` healthy. | `curl -i http://localhost:8080/api/products` trả HTTP `200 OK`. |
+| 5 | Khởi động lần đầu trên volume trống (`down -v` rồi `up -d`), `app` chạy trước khi PostgreSQL khởi tạo xong nên bị từ chối kết nối và phải khởi động lại; `db` và `app` chưa có trạng thái `healthy` trong `docker compose ps`. | `depends_on: - db` mặc định chỉ chờ container `db` bật (`service_started`), chưa chờ PostgreSQL mở cổng TCP nhận kết nối thật sự; thiếu khai báo `healthcheck` cho cả `db` và `app`. | Thêm `healthcheck` dùng `pg_isready -h 127.0.0.1 -p 5432 -U shoplite -d shoplite` cho `db`, `wget -qO- http://127.0.0.1:8080/actuator/health \| grep -q UP` cho `app`, và đổi `depends_on` của `app` sang `condition: service_healthy`. | `docker compose -f junior/docker-compose.yml down -v && docker compose -f junior/docker-compose.yml up -d --build`, sau đó kiểm tra `docker compose -f junior/docker-compose.yml ps` (cả `db` và `app` đều `healthy`, `RestartCount` của `app` bằng 0). |
 
 ### Pipeline phát hành (release.yml): lỗi đã sửa
+
+| # | Hiện tượng (lỗi gì, xem ở đâu) | Nguyên nhân | Cách sửa | Kiểm chứng bằng lệnh nào |
+|---|---|---|---|---|
+| 1 | Đẩy tag `release-1` lên GitHub nhưng không có workflow nào kích hoạt trong tab **Actions**. | Sự kiện `on.push` trong `.github/workflows/release.yml` đang lọc theo `branches: ['release-*']` thay vì `tags: ['release-*']`. | Đổi `branches:` thành `tags:` với mẫu `'release-*'`. | `git tag release-1 && git push origin release-1`, mở tab **Actions** thấy workflow `Release image` tự động chạy. |
+| 2 | Bước `Test` thất bại trong log GitHub Actions với lỗi không tương thích Java Toolchain (`JavaLanguageVersion.of(17)`) và không tìm thấy `./gradlew` ở thư mục gốc. | `setup-java` đang cấu hình `java-version: '11'` trong khi `app/build.gradle` yêu cầu JDK 17; lệnh `./gradlew test` chạy ở thư mục gốc thay vì thư mục `app/` và có nguy cơ thiếu quyền thực thi `+x`. | Đổi `java-version` thành `'17'`, thêm `working-directory: app` và `chmod +x gradlew` trước `./gradlew test`. | Xem log bước `Test` trên GitHub Actions chạy pass toàn bộ JUnit test. |
+| 3 | Bước `Build and push` báo lỗi không tìm thấy `Dockerfile` ở thư mục gốc (`open Dockerfile: no such file or directory`). | Tham số `context: .` trỏ vào thư mục gốc của repo, trong khi `Dockerfile` nằm trong `./app`. | Sửa `context: .` thành `context: ./app` (đồng thời bổ sung tệp `app/Dockerfile` multi-stage). | Xem log bước `Build and push` trên GitHub Actions build thành công image. |
+| 4 | Bước đẩy image lên `ghcr.io` báo lỗi tag không hợp lệ (`repository name must be lowercase`) và lỗi `403 Forbidden` (`write_package` permission denied). | Tên tài khoản GitHub (`Zn101`) có chữ `Z` in hoa làm `github.repository_owner` vi phạm quy tắc chữ thường của Docker Registry; đồng thời workflow thiếu quyền `packages: write` cho `GITHUB_TOKEN`. | Thêm khối `permissions: { contents: read, packages: write }` và thêm bước chuyển tên chủ sở hữu về chữ thường (`${GITHUB_REPOSITORY_OWNER,,}`) trước khi gắn tag `ghcr.io/.../shoplite-km:${{ github.ref_name }}`. | Pipeline chạy xanh trên GitHub Actions; mở package công khai và chạy `docker run -e SPRING_PROFILES_ACTIVE=local -p 8080:8080 ghcr.io/zn101/shoplite-km:release-1` thành công. |
 
 ### Nhật ký dùng AI
 
 | # | Bạn hỏi AI điều gì | AI gợi ý gì | Bạn giữ / sửa / bỏ, vì sao |
 |---|---|---|---|
-| 1 |  |  |  |
+| 1 | Nhờ AI rà soát `junior/docker-compose.yml`, `junior/nginx/default.conf` và `junior/.env.example` để tìm lý do 3 dịch vụ không chạy thông nhau. | AI chỉ ra 4 lỗi cấu hình: biến `${POSTGRES_PASSWORD}` lệch với `DB_PASSWORD` trong `.env.example`, `DB_HOST: postgres` sai tên dịch vụ `db`, mount nhầm `default.conf` đè vào `/etc/nginx/nginx.conf`, và `proxy_pass http://shop-app:8080` sai tên dịch vụ `app`. | **Giữ nguyên** cả 4 điểm sửa vì đối chiếu trực tiếp với `docker compose config` và cấu trúc chuẩn của image `nginx:1.27-alpine` đều chính xác, đồng thời tuân thủ yêu cầu không đổi tên dịch vụ. |
+| 2 | Hỏi AI cách viết `healthcheck` cho `db` và `app` để `app` không bị lỗi kết nối rồi khởi động lại ở lần chạy đầu trên volume trống. | AI gợi ý dùng `pg_isready` cho `db`, `depends_on` với `condition: service_healthy`, và gợi ý dùng `curl -f http://localhost:8080/actuator/health` cho `app` (hoặc cài thêm gói `curl` vào Alpine). | **Giữ** `depends_on: condition: service_healthy` và `pg_isready` có thêm `-h 127.0.0.1 -p 5432` (để chắc chắn TCP 5432 đã mở, không nhận nhầm Unix socket lúc initdb). **Sửa** lệnh healthcheck của `app` từ `curl` sang `wget -qO- http://127.0.0.1:8080/actuator/health \| grep -q UP` vì image `eclipse-temurin:17-jre-alpine` có sẵn `wget` của BusyBox, không cần cài thêm gói làm tăng dung lượng và phụ thuộc mạng khi build; dùng `127.0.0.1` tránh lỗi phân giải IPv6 `::1` trên Alpine. |
+| 3 | Nhờ AI kiểm tra các lỗi trong `.github/workflows/release.yml` khi phát hành lên `ghcr.io/<tk>/shoplite-km:<tag>`. | AI chỉ ra lỗi `branches` -> `tags`, Java `11` -> `17`, thêm `working-directory: app`, đổi `context: ./app`, thêm `permissions: packages: write`, chuyển `github.repository_owner` sang chữ thường (`zn101`), và gợi ý làm thêm phần nâng cao 4.3.4 (giới hạn RAM, tag `latest`, `build-arg` version). | **Giữ** toàn bộ các sửa lỗi của `release.yml` (đặc biệt bước hạ chữ thường cho tài khoản `Zn101` vì GHCR bắt buộc tên image chữ thường). **Loại bỏ** các mục nâng cao 4.3.4 để tập trung hoàn thiện chắc chắn, gọn và kiểm chứng kỹ 100% các tiêu chí bắt buộc trước mốc nộp bài. |
